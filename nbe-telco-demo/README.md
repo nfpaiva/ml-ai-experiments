@@ -20,9 +20,11 @@ Because the generator exposes the true probabilities, every method can be compar
 
 ## How to run
 
+Python 3.11 or newer.
+
 ```bash
-python -m venv .venv
-source .venv/bin/activate
+python -m venv .venv            # or: conda create -n nbe-telco-demo python=3.11
+source .venv/bin/activate       # or: conda activate nbe-telco-demo
 pip install -e ".[dev]"
 pytest
 jupyter notebook notebooks/
