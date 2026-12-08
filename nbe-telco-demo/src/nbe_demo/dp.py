@@ -142,3 +142,58 @@ def plan_after(customer, first_action: str, horizon: int = HORIZON, gamma: float
     df = pd.DataFrame(rows).set_index("branch")
     df["contribution"] = df.probability * (df.euros_now + gamma * df.value_after)
     return df
+
+
+# --- vectorised version: many customers at once --------------------------------------------
+def evaluate_population(customers: pd.DataFrame, policy=None, horizon: int = HORIZON, gamma: float = GAMMA):
+    """True value from the start of the journey, for every customer at once.
+
+    policy=None: the optimal value V*. Otherwise the value of following `policy` (see policies.py).
+    Returns (V, Q0): V is (N,), Q0 is (N, actions) = value of each first action, then following
+    the optimal policy (if policy is None) or `policy`.
+    Same recursion as `solver`, over the tree of outcomes; at each node the belief is an (N, classes) array.
+    """
+    n = len(customers)
+    vals = g.outcome_values_array(customers)
+    endv = g.end_value_array(customers)
+    cache = {}
+    root = {}
+
+    def probs(t, k, an):
+        if (t, k, an) not in cache:
+            cache[(t, k, an)] = g.outcome_probs_array(customers, t, k, an)
+        return cache[(t, k, an)]
+
+    def node(t, k, an, belief, known, last_a, last_o):
+        if t >= horizon:
+            return (belief * endv).sum(axis=1)
+        p = probs(t, k, an)
+        r = (np.einsum("nc,naco->nao", belief, p) * vals).sum(axis=-1)          # (N, A)
+        Q = r.copy()
+        for a, (name, row) in enumerate(g.ACTIONS.iterrows()):
+            sales = row.channel != "none" and row.offer != "survey"
+            k2 = k + int(sales)
+            w = belief * p[:, a, :, 3]                                          # no_response
+            pr = w.sum(axis=1)
+            b2 = w / np.maximum(pr, 1e-300)[:, None]
+            Q[:, a] += gamma * pr * node(t + 1, k2, an, b2, known, name, "no_response")
+            w = belief * p[:, a, :, 2]                                          # responded
+            if row.offer == "survey":
+                for c, cls in enumerate(g.CLASSES):
+                    onehot = np.zeros_like(belief)
+                    onehot[:, c] = 1.0
+                    Q[:, a] += gamma * w[:, c] * node(t + 1, k2, an, onehot, cls, name, "responded")
+            else:
+                pr = w.sum(axis=1)
+                b2 = w / np.maximum(pr, 1e-300)[:, None]
+                an2 = an or row.offer == "discount"
+                Q[:, a] += gamma * pr * node(t + 1, k2, an2, b2, known, name, "responded")
+        if t == 0:
+            root["Q"] = Q
+        if policy is None:
+            return Q.max(axis=1)
+        info = dict(t=t, contacts=k, anchored=an, known_class=known, last_action=last_a, last_outcome=last_o)
+        return (policy(customers, info, belief, r) * Q).sum(axis=1)
+
+    V = node(0, 0, False, g.class_prior_array(customers), "", "", "")
+    return V, root["Q"]

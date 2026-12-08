@@ -100,7 +100,7 @@ def example_customers() -> pd.DataFrame:
 
 def make_customers(n: int, seed: int = 0) -> pd.DataFrame:
     """A random population of n customers."""
-    rng = np.random.default_rng(seed)
+    rng = np.random.default_rng([0, seed])   # own stream: never collides with the journey simulator
     segment = rng.choice(["low", "mid", "high"], n, p=[0.35, 0.45, 0.20])
     base_fee = np.select([segment == "low", segment == "mid"], [25.0, 45.0], 75.0)
     df = pd.DataFrame(
@@ -222,3 +222,75 @@ def end_value(customer, cls: str) -> float:
 def simulate_contact(customer, action: str, cls: str, rng: np.random.Generator, **state) -> str:
     p = outcome_probs(customer, action, cls, **state)
     return str(rng.choice(OUTCOMES, p=p.values))
+
+
+# --- vectorised versions (many customers at once) -----------------------------------------
+# Same formulas as above, on whole DataFrames. tests/test_generator.py checks they agree.
+def class_prior_array(customers: pd.DataFrame) -> np.ndarray:
+    """(N, classes)"""
+    c = customers["complaints_90d"].clip(upper=3).to_numpy(float)
+    tenure = customers["tenure_months"].to_numpy(float)
+    high = (customers["segment"] == "high").to_numpy(float)
+    score = np.stack([0.2 + 0.004 * tenure - 0.4 * c + 0.3 * high,
+                      np.zeros_like(c),
+                      -0.6 + 0.5 * c - 0.003 * tenure], axis=1)
+    p = np.exp(score - score.max(axis=1, keepdims=True))
+    return p / p.sum(axis=1, keepdims=True)
+
+
+def outcome_probs_array(customers: pd.DataFrame, t: int = 0, contacts=0, anchored=False) -> np.ndarray:
+    """(N, actions, classes, outcomes). contacts and anchored may be scalars or arrays of length N."""
+    n = len(customers)
+    compl = customers["complaints_90d"].clip(upper=3).to_numpy(float)[:, None]
+    tenure = customers["tenure_months"].to_numpy(float)[:, None]
+    ps = customers["price_sensitivity"].to_numpy(float)[:, None]
+    contacts = np.broadcast_to(np.asarray(contacts, float), (n,))[:, None]
+    anchored = np.broadcast_to(np.asarray(anchored, float), (n,))[:, None]
+    churn = sigmoid(-3.4 + 0.6 * compl - 0.01 * tenure + CLASS_CHURN[None]
+                    + CHURN_PER_CONTACT * contacts + CHURN_PER_STEP * t)            # (N, C)
+    out = np.zeros((n, len(ACTIONS), len(CLASSES), len(OUTCOMES)))
+    for i, (action, a) in enumerate(ACTIONS.iterrows()):
+        if a.channel == "none":
+            out[:, i, :, 1] = SELF_RENEW[None]
+            out[:, i, :, 3] = 1 - SELF_RENEW[None] - churn
+            out[:, i, :, 4] = churn
+            continue
+        resp = np.full((n, 1), BASE_RESPONSE[a.channel])
+        if a.channel == "app":
+            resp = resp * np.where(customers["app_active"].to_numpy(bool), APP_ACTIVE_FACTOR, APP_INACTIVE_FACTOR)[:, None]
+        resp = np.minimum(resp * FATIGUE ** contacts * CLASS_RESPONSE[None], 0.95)  # (N, C)
+        if a.offer == "survey":
+            acc = np.zeros((n, len(CLASSES)))
+        elif a.offer == "none":
+            acc = sigmoid(-2.4 + CLASS_RENEW[None] - 0.3 * ps)
+        elif a.offer == "discount":
+            acc = sigmoid(-0.8 + 5.0 * a.discount + 0.9 * ps + CLASS_DISCOUNT[None])
+        else:
+            need = customers["needs_speed" if a.offer == "speed" else "needs_device"].to_numpy(float)[:, None]
+            acc = sigmoid(-2.2 + 1.8 * need - 0.8 * ps + CLASS_UPGRADE[None] - 1.5 * anchored)
+        acc = np.broadcast_to(acc, (n, len(CLASSES)))
+        is_upgrade = a.offer in UPGRADE_FEE
+        backfire = BACKFIRE[None] if is_upgrade else 0.0
+        churn_eff = 1 - (1 - churn) * (1 - backfire)
+        out[:, i, :, 0 if is_upgrade else 1] = resp * acc
+        out[:, i, :, 2] = resp * (1 - acc) * (1 - backfire)
+        out[:, i, :, 3] = (1 - resp) * (1 - churn_eff)
+        out[:, i, :, 4] = (1 - resp) * churn_eff + resp * (1 - acc) * backfire
+    return out
+
+
+def outcome_values_array(customers: pd.DataFrame) -> np.ndarray:
+    """(N, actions, outcomes): euros net of the contact cost."""
+    fee = customers["monthly_fee"].to_numpy(float)
+    out = np.zeros((len(customers), len(ACTIONS), len(OUTCOMES)))
+    for i, (action, a) in enumerate(ACTIONS.iterrows()):
+        out[:, i, 1] = MONTHS * fee * MARGIN - MONTHS * fee * a.discount
+        if a.offer in UPGRADE_FEE:
+            out[:, i, 0] = MONTHS * (fee + UPGRADE_FEE[a.offer]) * MARGIN - UPGRADE_COST[a.offer]
+        out[:, i, :] -= a.contact_cost
+    return out
+
+
+def end_value_array(customers: pd.DataFrame) -> np.ndarray:
+    """(N, classes)"""
+    return END_STAY[None] * MONTHS * customers["monthly_fee"].to_numpy(float)[:, None] * MARGIN
