@@ -1,21 +1,23 @@
-"""DemoTel generator: customers, actions, outcome probabilities and euros of one contact.
+"""DemoTel generator: customers, hidden satisfaction class, actions, outcomes and euros.
 
 DemoTel is a fictional operator. Every parameter below is invented for teaching.
-This module covers a single contact; the journey state (contacts so far, qualified,
-anchored) is added in the next step.
+
+Each customer has a hidden satisfaction class (promoter, passive, detractor) that DemoTel
+does not observe. It changes how the customer reacts to each action. A 0-10 survey reveals it.
 """
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
+CLASSES = ["promoter", "passive", "detractor"]
 OUTCOMES = ["upgrade", "renew", "responded", "no_response", "churn"]
 
 # Each action is described by variables, not just a name.
 ACTIONS = pd.DataFrame(
     [
         ("no_contact", "none", "none", 0.00, 0.0),
-        ("app_needs_check", "app", "none", 0.00, 0.1),
+        ("app_survey", "app", "survey", 0.00, 0.1),
         ("email_renewal", "email", "none", 0.00, 0.1),
         ("sms_discount_10", "sms", "discount", 0.10, 0.2),
         ("email_speed_up", "email", "speed", 0.00, 0.1),
@@ -29,30 +31,43 @@ ACTIONS = pd.DataFrame(
 # What the customer receives: one example message per action (for display only).
 ACTION_MESSAGES = {
     "no_contact": "Nothing. DemoTel waits.",
-    "app_needs_check": "App notification: 'Your contract ends soon. Tell us in 30 seconds what matters "
-                       "most to you: more speed, a new phone, or a lower price.'",
+    "app_survey": "App notification: 'How likely are you to recommend DemoTel to a friend? "
+                  "Answer from 0 to 10.' No offer, just the question.",
     "email_renewal": "Email: 'Your DemoTel contract ends soon. Renew in one click and keep your current plan.'",
     "sms_discount_10": "SMS: 'DemoTel: renew now and get 10% off your monthly fee for 12 months. "
                        "Reply YES to accept.'",
-    "email_speed_up": "Email: 'Renew with a faster plan: twice the speed for only 8 EUR more per month.'",
-    "call_speed_up": "Call: 'I see you use a lot of data. If you renew today, I can move you to a faster "
-                     "plan for 8 EUR more per month.'",
+    "email_speed_up": "Email: 'Renew with a faster plan for only 8 EUR more per month.'",
+    "call_speed_up": "Call: 'If you renew today, I can move you to a faster plan for 8 EUR more per month.'",
     "call_device": "Call: 'If you renew today, you get a new smartphone for 10 EUR more per month.'",
     "call_discount_30": "Call: 'We would like to keep you. Renew today and pay 30% less every month for a year.'",
 }
 
-BASE_RESPONSE = {"none": 0.0, "app": 0.35, "email": 0.12, "sms": 0.18, "call": 0.55}
-APP_ACTIVE_FACTOR, APP_INACTIVE_FACTOR = 1.6, 0.3
+# --- money -------------------------------------------------------------------------------
 MARGIN, MONTHS = 0.45, 12
 UPGRADE_FEE = {"speed": 8.0, "device": 10.0}
 UPGRADE_COST = {"speed": 15.0, "device": 120.0}
-SELF_RENEW_NO_CONTACT = 0.02
+
+# --- behaviour; arrays are per class, in the order of CLASSES ------------------------------
+BASE_RESPONSE = {"none": 0.0, "app": 0.35, "email": 0.12, "sms": 0.18, "call": 0.55}
+APP_ACTIVE_FACTOR, APP_INACTIVE_FACTOR = 1.6, 0.3
+FATIGUE = 0.80                                     # response x 0.8 per previous sales contact
+CLASS_RESPONSE = np.array([1.3, 1.0, 0.6])        # promoters answer more, detractors less
+CLASS_CHURN = np.array([-1.0, 0.0, 1.2])          # added to the churn score
+CLASS_RENEW = np.array([2.5, 0.0, -2.0])          # added to the plain-renewal score
+CLASS_DISCOUNT = np.array([0.8, 0.0, -0.4])       # added to the discount score
+CLASS_UPGRADE = np.array([1.8, 0.0, -2.5])        # added to the upgrade score
+BACKFIRE = np.array([0.0, 0.05, 0.33])            # P(leaves) after an upsell they refuse
+SELF_RENEW = np.array([0.05, 0.02, 0.0])          # P(renews) with no contact
+CHURN_PER_CONTACT, CHURN_PER_STEP = 0.25, 0.35
+# after the journey, an undecided customer stays month-to-month at full price with this probability
+END_STAY = np.array([0.85, 0.50, 0.10])
 
 
 def sigmoid(x):
     return 1 / (1 + np.exp(-x))
 
 
+# --- customers ---------------------------------------------------------------------------
 def add_derived(customers: pd.DataFrame) -> pd.DataFrame:
     """Add the derived variables that drive behaviour."""
     out = customers.copy()
@@ -81,49 +96,103 @@ def example_customers() -> pd.DataFrame:
     return add_derived(df)
 
 
-def p_respond(customer, action: str) -> float:
+def make_customers(n: int, seed: int = 0) -> pd.DataFrame:
+    """A random population of n customers."""
+    rng = np.random.default_rng(seed)
+    segment = rng.choice(["low", "mid", "high"], n, p=[0.35, 0.45, 0.20])
+    base_fee = np.select([segment == "low", segment == "mid"], [25.0, 45.0], 75.0)
+    df = pd.DataFrame(
+        dict(
+            segment=segment,
+            monthly_fee=(base_fee + rng.normal(0, 5, n)).round(2),
+            tenure_months=rng.integers(12, 120, n),
+            n_services=rng.integers(1, 5, n),
+            data_gb=rng.gamma(2.0, 15.0, n).round(1),
+            device_age_months=rng.integers(3, 60, n),
+            complaints_90d=rng.poisson(0.5, n),
+            app_active=rng.random(n) < 0.65,
+        )
+    )
+    df.index.name = "customer_id"
+    return add_derived(df)
+
+
+def class_prior(customer) -> pd.Series:
+    """P(class | what DemoTel can see). Complaints make 'detractor' more likely, tenure 'promoter'."""
+    c = min(customer["complaints_90d"], 3)
+    tenure = customer["tenure_months"]
+    score = np.array([
+        0.2 + 0.004 * tenure - 0.4 * c + 0.3 * (customer["segment"] == "high"),  # promoter
+        0.0,                                                                      # passive
+        -0.6 + 0.5 * c - 0.003 * tenure,                                          # detractor
+    ])
+    p = np.exp(score - score.max())
+    return pd.Series(p / p.sum(), index=CLASSES)
+
+
+def sample_class(customer, rng: np.random.Generator) -> str:
+    return str(rng.choice(CLASSES, p=class_prior(customer).values))
+
+
+# --- one contact -------------------------------------------------------------------------
+def p_respond(customer, action: str, cls: str, contacts: int = 0) -> float:
     channel = ACTIONS.loc[action, "channel"]
     p = BASE_RESPONSE[channel]
     if channel == "app":
         p *= APP_ACTIVE_FACTOR if customer["app_active"] else APP_INACTIVE_FACTOR
+    p *= FATIGUE ** contacts * CLASS_RESPONSE[CLASSES.index(cls)]
     return min(p, 0.95)
 
 
-def p_accept(customer, action: str) -> float:
-    offer = ACTIONS.loc[action, "offer"]
-    discount = ACTIONS.loc[action, "discount"]
+def p_accept(customer, action: str, cls: str, anchored: bool = False) -> float:
+    """P(accepts the offer | responded)."""
+    k = CLASSES.index(cls)
+    offer, discount = ACTIONS.loc[action, ["offer", "discount"]]
     ps = customer["price_sensitivity"]
+    if offer == "survey":
+        return 0.0
     if offer == "none":
-        return 0.08 if action == "email_renewal" else 0.04
+        return float(sigmoid(-2.4 + CLASS_RENEW[k] - 0.3 * ps))
     if offer == "discount":
-        return float(sigmoid(-0.4 + 4.0 * discount + 0.9 * ps))
+        return float(sigmoid(-0.8 + 5.0 * discount + 0.9 * ps + CLASS_DISCOUNT[k]))
     need = customer["needs_speed"] if offer == "speed" else customer["needs_device"]
-    return float(sigmoid(-2.6 + 1.6 * need - 0.8 * ps))
+    return float(sigmoid(-2.2 + 1.8 * need - 0.8 * ps + CLASS_UPGRADE[k] - 1.5 * anchored))
 
 
-def p_churn_base(customer) -> float:
-    return float(sigmoid(-3.4 + 0.6 * min(customer["complaints_90d"], 3) - 0.01 * customer["tenure_months"]))
+def p_churn(customer, cls: str, contacts: int = 0, t: int = 0) -> float:
+    """P(leaves | did not respond). Grows with contacts and as the contract end gets closer."""
+    score = (-3.4 + 0.6 * min(customer["complaints_90d"], 3) - 0.01 * customer["tenure_months"]
+             + CLASS_CHURN[CLASSES.index(cls)] + CHURN_PER_CONTACT * contacts + CHURN_PER_STEP * t)
+    return float(sigmoid(score))
 
 
-def outcome_probs(customer, action: str) -> pd.Series:
-    """Probability of each outcome after one contact. Sums to 1."""
+def outcome_probs(customer, action: str, cls: str, t: int = 0, contacts: int = 0,
+                  anchored: bool = False) -> pd.Series:
+    """P(outcome) after one contact, for a customer of a known class. Sums to 1."""
+    k = CLASSES.index(cls)
     offer = ACTIONS.loc[action, "offer"]
-    p_c = p_churn_base(customer)
+    churn = p_churn(customer, cls, contacts, t)
     if ACTIONS.loc[action, "channel"] == "none":
-        s = SELF_RENEW_NO_CONTACT
-        return pd.Series([0.0, s, 0.0, 1 - s - p_c, p_c], index=OUTCOMES)
-    p_r, p_a = p_respond(customer, action), p_accept(customer, action)
-    accepted = p_r * p_a
+        s = SELF_RENEW[k]
+        return pd.Series([0.0, s, 0.0, 1 - s - churn, churn], index=OUTCOMES)
+    resp = p_respond(customer, action, cls, contacts)
+    acc = p_accept(customer, action, cls, anchored)
     is_upgrade = offer in UPGRADE_FEE
-    return pd.Series(
-        {
-            "upgrade": accepted if is_upgrade else 0.0,
-            "renew": 0.0 if is_upgrade else accepted,
-            "responded": p_r * (1 - p_a),
-            "no_response": (1 - p_r) * (1 - p_c),
-            "churn": (1 - p_r) * p_c,
-        }
-    )
+    backfire = BACKFIRE[k] if is_upgrade else 0.0
+    churn_eff = 1 - (1 - churn) * (1 - backfire)
+    return pd.Series({
+        "upgrade": resp * acc if is_upgrade else 0.0,
+        "renew": 0.0 if is_upgrade else resp * acc,
+        "responded": resp * (1 - acc) * (1 - backfire),
+        "no_response": (1 - resp) * (1 - churn_eff),
+        "churn": (1 - resp) * churn_eff + resp * (1 - acc) * backfire,
+    })
+
+
+def outcome_probs_seen(customer, action: str, belief: pd.Series | None = None, **state) -> pd.Series:
+    """What DemoTel expects without knowing the class: the average over classes, weighted by belief."""
+    belief = class_prior(customer) if belief is None else belief
+    return sum(belief[c] * outcome_probs(customer, action, c, **state) for c in CLASSES)
 
 
 def outcome_values(customer, action: str) -> pd.Series:
@@ -131,19 +200,23 @@ def outcome_values(customer, action: str) -> pd.Series:
     offer, discount, cost = ACTIONS.loc[action, ["offer", "discount", "contact_cost"]]
     fee = customer["monthly_fee"]
     renew = MONTHS * fee * MARGIN - MONTHS * fee * discount
-    upgrade = (
-        MONTHS * (fee + UPGRADE_FEE[offer]) * MARGIN - UPGRADE_COST[offer]
-        if offer in UPGRADE_FEE
-        else 0.0
-    )
+    upgrade = (MONTHS * (fee + UPGRADE_FEE[offer]) * MARGIN - UPGRADE_COST[offer]
+               if offer in UPGRADE_FEE else 0.0)
     return pd.Series([upgrade, renew, 0.0, 0.0, 0.0], index=OUTCOMES) - cost
 
 
-def expected_euros(customer, action: str) -> float:
-    """Immediate effect of one contact: sum of probability x euros."""
-    return float(outcome_probs(customer, action) @ outcome_values(customer, action))
+def expected_euros(customer, action: str, cls: str | None = None, **state) -> float:
+    """Immediate effect of one contact. cls=None: as DemoTel sees it, without knowing the class."""
+    p = (outcome_probs_seen(customer, action, **state) if cls is None
+         else outcome_probs(customer, action, cls, **state))
+    return float(p @ outcome_values(customer, action))
 
 
-def simulate_contact(customer, action: str, rng: np.random.Generator) -> str:
-    p = outcome_probs(customer, action)
+def end_value(customer, cls: str) -> float:
+    """Value of a customer still undecided after the journey: may stay month-to-month at full price."""
+    return float(END_STAY[CLASSES.index(cls)] * MONTHS * customer["monthly_fee"] * MARGIN)
+
+
+def simulate_contact(customer, action: str, cls: str, rng: np.random.Generator, **state) -> str:
+    p = outcome_probs(customer, action, cls, **state)
     return str(rng.choice(OUTCOMES, p=p.values))
