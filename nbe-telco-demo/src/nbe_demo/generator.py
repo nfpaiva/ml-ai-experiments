@@ -26,6 +26,21 @@ ACTIONS = pd.DataFrame(
     columns=["action", "channel", "offer", "discount", "contact_cost"],
 ).set_index("action")
 
+# What the customer receives: one example message per action (for display only).
+ACTION_MESSAGES = {
+    "no_contact": "Nothing. DemoTel waits.",
+    "app_needs_check": "App notification: 'Your contract ends soon. Tell us in 30 seconds what matters "
+                       "most to you: more speed, a new phone, or a lower price.'",
+    "email_renewal": "Email: 'Your DemoTel contract ends soon. Renew in one click and keep your current plan.'",
+    "sms_discount_10": "SMS: 'DemoTel: renew now and get 10% off your monthly fee for 12 months. "
+                       "Reply YES to accept.'",
+    "email_speed_up": "Email: 'Renew with a faster plan: twice the speed for only 8 EUR more per month.'",
+    "call_speed_up": "Call: 'I see you use a lot of data. If you renew today, I can move you to a faster "
+                     "plan for 8 EUR more per month.'",
+    "call_device": "Call: 'If you renew today, you get a new smartphone for 10 EUR more per month.'",
+    "call_discount_30": "Call: 'We would like to keep you. Renew today and pay 30% less every month for a year.'",
+}
+
 BASE_RESPONSE = {"none": 0.0, "app": 0.35, "email": 0.12, "sms": 0.18, "call": 0.55}
 APP_ACTIVE_FACTOR, APP_INACTIVE_FACTOR = 1.6, 0.3
 MARGIN, MONTHS = 0.45, 12

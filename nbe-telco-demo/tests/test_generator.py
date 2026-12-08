@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from nbe_demo.generator import (
+    ACTION_MESSAGES,
     ACTIONS,
     OUTCOMES,
     example_customers,
@@ -12,6 +13,10 @@ from nbe_demo.generator import (
 )
 
 CUSTOMERS = example_customers()
+
+
+def test_every_action_has_a_message():
+    assert set(ACTION_MESSAGES) == set(ACTIONS.index)
 
 
 @pytest.mark.parametrize("name", CUSTOMERS.index)
