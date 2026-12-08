@@ -90,3 +90,30 @@ def plot_plan_tree(plan: pd.DataFrame, first_action: str, value: float, title: s
     if title:
         ax.set_title(title, loc="left", color=TEXT, fontsize=11, fontweight="bold")
     return ax
+
+
+METHOD_COLORS = {"Thompson sampling": "#257de0", "epsilon-greedy (10% random)": "#f47230", "greedy (no exploration)": "#00b894"}
+
+
+def plot_bandit_runs(runs: dict, window: int = 250):
+    """Two panels: cumulative regret, and share of exploration (rolling window). runs: {method: [run DataFrames]}."""
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.2))
+    for name, dfs in runs.items():
+        color = METHOD_COLORS.get(name, TEXT_2)
+        cum = np.mean([d["regret"].cumsum().to_numpy() for d in dfs], axis=0)
+        expl = np.mean([d["explored"].rolling(window, min_periods=1).mean().to_numpy() for d in dfs], axis=0)
+        x = np.arange(1, len(cum) + 1)
+        axes[0].plot(x, cum, color=color, linewidth=2)
+        axes[0].text(x[-1] * 1.01, cum[-1], name, color=TEXT, fontsize=9, va="center")
+        axes[1].plot(x, 100 * expl, color=color, linewidth=2, label=name)
+    axes[0].set_title("Cumulative regret (euros)", loc="left", color=TEXT, fontsize=11, fontweight="bold")
+    axes[1].set_title(f"Exploration: % of choices not the current best guess (last {window})", loc="left",
+                      color=TEXT, fontsize=11, fontweight="bold")
+    for ax in axes:
+        ax.set_xlabel("customers so far", color=TEXT_2, fontsize=9)
+        _style(ax)
+        ax.yaxis.grid(True, color=GRID, linewidth=0.8)
+    axes[0].set_xlim(0, len(cum) * 1.35)
+    axes[1].legend(frameon=False, fontsize=9)
+    fig.tight_layout()
+    return fig

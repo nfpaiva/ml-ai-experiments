@@ -50,3 +50,15 @@ def test_propensities_are_recorded_correctly():
     assert log.groupby("customer_id")["t"].apply(lambda t: list(t) == list(range(len(t)))).all()
     # a journey stops at the first terminal outcome
     assert (log.groupby("customer_id")["done"].apply(lambda d: d.iloc[:-1].sum()) == 0).all()
+
+
+def test_bandit_posterior_shrinks_and_learns_the_best_frequent_action():
+    from nbe_demo import bandit as B
+    customers = g.make_customers(1500, seed=77)
+    run = B.run_online(customers, "thompson", seed=0, snapshots=(0,))
+    x = B.contexts(g.example_customers().loc[["Ana"]])[0]
+    _, sd_start = run.attrs["snapshots"][0].predict(x)
+    mean_end, sd_end = run.attrs["model"].predict(x)
+    a = B.ACTION_NAMES.index("call_speed_up")
+    assert sd_end[a] < sd_start[a] / 3
+    assert mean_end.argmax() == a     # Ana's true best immediate action
