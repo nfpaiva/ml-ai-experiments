@@ -117,3 +117,26 @@ def plot_bandit_runs(runs: dict, window: int = 250):
     axes[1].legend(frameon=False, fontsize=9)
     fig.tight_layout()
     return fig
+
+
+def plot_ope(results: dict, truth: dict):
+    """One panel per target policy: each estimator's estimate and 95% interval, and the true value (dashed).
+
+    results: {policy name: DataFrame from ope.summarise}; truth: {policy name: true value}.
+    """
+    names = list(results)
+    fig, axes = plt.subplots(1, len(names), figsize=(4.2 * len(names), 3.2), sharey=True, squeeze=False)
+    for ax, name in zip(axes[0], names):
+        df = results[name]
+        y = np.arange(len(df))[::-1]
+        ax.hlines(y, df["low (2.5%)"], df["high (97.5%)"], color=SEQUENCE_COLOR, linewidth=2)
+        ax.plot(df["estimate"], y, "o", color=SEQUENCE_COLOR, markersize=7,
+                markeredgecolor="white", markeredgewidth=1.5)
+        ax.axvline(truth[name], color=TEXT, linestyle="--", linewidth=1)
+        ax.text(truth[name], len(df) - 0.4, f" truth {truth[name]:.0f} €", color=TEXT, fontsize=8.5, va="bottom")
+        ax.set_yticks(y, df.index, color=TEXT)
+        ax.set_title(name, loc="left", color=TEXT, fontsize=10.5, fontweight="bold", pad=14)
+        ax.set_xlabel("estimated value per customer (€)", color=TEXT_2, fontsize=9)
+        _style(ax)
+    fig.tight_layout()
+    return fig

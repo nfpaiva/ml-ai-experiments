@@ -34,12 +34,18 @@ def next_states(log: pd.DataFrame):
     return log, has_next, nxt[has_next].reset_index(drop=True)
 
 
-def fit(log: pd.DataFrame, rounds: int = 4, gamma: float = GAMMA, model_factory=default_model):
-    """Run FQI. Returns (models, history): one model per round, and per round the target pieces for every row."""
+def fit(log: pd.DataFrame, rounds: int = 4, gamma: float = GAMMA, model_factory=default_model, policy=None):
+    """Run FQI. Returns (models, history): one model per round, and per round the target pieces for every row.
+
+    policy=None: the next value is the best next action (fitted Q iteration, learns the optimal policy).
+    policy given: the next value is the action that `policy` would take (fitted Q *evaluation*, FQE:
+    learns the value of following that policy). Used by the doubly robust estimator in ope.py.
+    """
     log, has_next, nxt_state = next_states(log)
     X = F.from_log(log)
     nxt_customers = log.loc[has_next].reset_index(drop=True)
     step = log["euros"].to_numpy() + gamma * log["end_euros"].to_numpy()   # end_euros only on last undecided rows
+    nxt_pi = None if policy is None else F.policy_probs(policy, nxt_customers, nxt_state)
 
     models, history = [], []
     next_value = np.zeros(len(log))                                       # Q_0 = 0
@@ -51,6 +57,7 @@ def fit(log: pd.DataFrame, rounds: int = 4, gamma: float = GAMMA, model_factory=
                                      "euros": log["euros"], "end_euros": log["end_euros"],
                                      "next_value": next_value, "y": y}))
         next_value = np.zeros(len(log))
-        next_value[has_next] = F.predict_all_actions(model, nxt_customers, nxt_state).max(axis=1)
+        q_next = F.predict_all_actions(model, nxt_customers, nxt_state)
+        next_value[has_next] = q_next.max(axis=1) if nxt_pi is None else (nxt_pi * q_next).sum(axis=1)
         models.append(model)
     return models, pd.concat(history, ignore_index=True)

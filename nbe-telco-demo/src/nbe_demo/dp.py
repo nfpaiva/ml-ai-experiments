@@ -197,3 +197,13 @@ def evaluate_population(customers: pd.DataFrame, policy=None, horizon: int = HOR
 
     V = node(0, 0, False, g.class_prior_array(customers), "", "", "")
     return V, root["Q"]
+
+
+def policy_values(customers: pd.DataFrame, policy=None, chunk: int = 1000, **kwargs) -> np.ndarray:
+    """Same as evaluate_population(...)[0], computed in chunks of customers to keep memory low."""
+    import gc
+    out = []
+    for start in range(0, len(customers), chunk):
+        out.append(evaluate_population(customers.iloc[start:start + chunk], policy, **kwargs)[0])
+        gc.collect()
+    return np.concatenate(out)

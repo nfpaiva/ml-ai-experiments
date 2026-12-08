@@ -81,3 +81,25 @@ def test_fitted_q_recovers_action_order_in_a_tabular_case():
     rank_corr = np.corrcoef(np.argsort(np.argsort(learned)), np.argsort(np.argsort(true)))[0, 1]
     assert rank_corr > 0.7
     assert true[learned.argmax()] >= true.max() - 10      # the chosen action is close to the best
+
+
+def test_ope_with_the_logging_policy_as_target_reduces_to_the_average_return():
+    from nbe_demo import ope
+    pop = g.make_customers(1500, seed=4)
+    log, _ = history.simulate_journeys(pop, P.logging_policy(), seed=4)
+    rows = ope.prepare(log, P.logging_policy())
+    assert np.allclose(rows["ratio"], 1.0)
+    est = ope.per_customer(rows)
+    assert est["IPS (whole journey)"].mean() == pytest.approx(est["logging policy (average return)"].mean())
+    assert est["per-decision IPS"].mean() == pytest.approx(est["logging policy (average return)"].mean())
+
+
+def test_ips_is_unbiased_on_average_over_logs():
+    """Over many logs, IPS for a moderately different policy averages close to the exact value."""
+    from nbe_demo import ope
+    pop = g.make_customers(4000, seed=5)
+    target = P.rules_policy(0.5)
+    truth = dp.policy_values(pop, target).mean()
+    estimates = [ope.per_customer(ope.prepare(history.simulate_journeys(pop, P.logging_policy(), seed=s)[0], target))
+                 ["per-decision IPS"].mean() for s in range(8)]
+    assert abs(np.mean(estimates) - truth) < 0.06 * truth

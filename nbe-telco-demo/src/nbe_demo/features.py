@@ -78,3 +78,18 @@ def model_policy(model, name: str = "model"):
         return out
     policy.__name__ = name
     return policy
+
+
+def policy_probs(policy, customers: pd.DataFrame, state: pd.DataFrame) -> np.ndarray:
+    """P(action | state) under `policy`, for rows that may be at different steps t. (N, actions)"""
+    customers = customers.reset_index(drop=True)
+    state = state.reset_index(drop=True)
+    out = np.zeros((len(state), len(ACTION_NAMES)))
+    for t in sorted(state["t"].astype(int).unique()):
+        idx = np.flatnonzero(state["t"].astype(int).to_numpy() == t)
+        st = state.iloc[idx]
+        node = dict(t=t, contacts=st["contacts"].to_numpy(), anchored=st["anchored"].to_numpy(),
+                    known_class=st["survey_class"].to_numpy(), last_action=st["last_action"].to_numpy(),
+                    last_outcome=st["last_outcome"].to_numpy())
+        out[idx] = policy(customers.iloc[idx].reset_index(drop=True), node)
+    return out
