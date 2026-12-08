@@ -16,7 +16,8 @@ import numpy as np
 from . import generator as g
 
 ACTION_NAMES = list(g.ACTIONS.index)
-EPSILON = 0.2   # share of decisions the rules leave to chance in the historical data
+EPSILON = 0.2        # share of decisions the rules leave to chance in the historical data
+SURVEY_SHARE = 0.2   # share of customers who get the routine satisfaction survey as first contact
 
 
 def _per_customer(value, n):
@@ -78,6 +79,27 @@ def rules_policy(epsilon: float = EPSILON):
     def policy(customers, node, belief=None, r=None):
         return (1 - epsilon) * one_hot(rules_choice(customers, node)) + epsilon / len(ACTION_NAMES)
     policy.__name__ = f"rules (epsilon={epsilon})"
+    return policy
+
+
+def logging_policy(epsilon: float = EPSILON, survey_share: float = SURVEY_SHARE):
+    """The policy that generated DemoTel's historical log.
+
+    First contact: a random `survey_share` of customers get the routine satisfaction survey;
+    the others get the rules with `epsilon` chance. Later contacts: the rules with `epsilon` chance.
+
+    First contact:  P(action) = survey_share * [action is the survey] + (1 - survey_share) * P_rules(action)
+    """
+    rules = rules_policy(epsilon)
+    survey = ACTION_NAMES.index("app_survey")
+
+    def policy(customers, node, belief=None, r=None):
+        p = rules(customers, node)
+        if node["t"] == 0:
+            p = (1 - survey_share) * p
+            p[:, survey] += survey_share
+        return p
+    policy.__name__ = f"logging policy (survey {survey_share}, epsilon {epsilon})"
     return policy
 
 
