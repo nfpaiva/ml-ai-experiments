@@ -140,3 +140,23 @@ def plot_ope(results: dict, truth: dict):
         _style(ax)
     fig.tight_layout()
     return fig
+
+
+def plot_policy_values(values: pd.Series, optimal: float, highlight: str = "", title: str = "", ax=None):
+    """Horizontal bars: each policy's value as a share of the optimum. One highlighted bar."""
+    values = values.sort_values()
+    if ax is None:
+        _, ax = plt.subplots(figsize=(7.5, 0.45 * len(values) + 0.8))
+    colors = [SEQUENCE_COLOR if name == highlight else "#b8c4d6" for name in values.index]
+    share = 100 * values / optimal
+    ax.barh(values.index, share, color=colors, height=0.6)
+    for y, (s, v) in enumerate(zip(share, values)):
+        ax.text(s + 1, y, f"{s:.0f}%  ({v:.0f} EUR)", va="center", color=TEXT, fontsize=9)
+    ax.axvline(100, color=TEXT_2, linewidth=1, linestyle=":")
+    ax.set_xlim(0, 125)
+    ax.set_xlabel("% of the optimal value per customer", color=TEXT_2)
+    ax.tick_params(axis="y", labelcolor=TEXT)
+    _style(ax)
+    if title:
+        ax.set_title(title, loc="left", color=TEXT, fontsize=11)
+    return ax
