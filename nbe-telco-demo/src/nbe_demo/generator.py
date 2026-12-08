@@ -82,7 +82,7 @@ def add_derived(customers: pd.DataFrame) -> pd.DataFrame:
 
 
 def example_customers() -> pd.DataFrame:
-    """Three hand-made customers used throughout the notebooks."""
+    """Four hand-made customers used throughout the notebooks."""
     df = pd.DataFrame(
         [
             dict(name="Ana", segment="mid", monthly_fee=45.0, tenure_months=40, n_services=3,
@@ -91,6 +91,8 @@ def example_customers() -> pd.DataFrame:
                  data_gb=60.0, device_age_months=12, complaints_90d=0, app_active=False),
             dict(name="Carla", segment="low", monthly_fee=25.0, tenure_months=20, n_services=1,
                  data_gb=10.0, device_age_months=20, complaints_90d=2, app_active=True),
+            dict(name="Diogo", segment="mid", monthly_fee=45.0, tenure_months=30, n_services=2,
+                 data_gb=20.0, device_age_months=40, complaints_90d=1, app_active=True),
         ]
     ).set_index("name")
     return add_derived(df)
