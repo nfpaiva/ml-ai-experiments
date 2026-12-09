@@ -9,3 +9,8 @@ dist/
 data/
 *.csv
 *.parquet
+# deck: only the PDF and the SVG diagrams and charts are committed
+deck/*.py
+deck/*.md
+deck/*.png
+deck/test-*.pdf
