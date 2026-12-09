@@ -160,3 +160,110 @@ def plot_policy_values(values: pd.Series, optimal: float, highlight: str = "", t
     if title:
         ax.set_title(title, loc="left", color=TEXT, fontsize=11)
     return ax
+
+
+# --- journeys (part 9) -------------------------------------------------------------------------------
+SYSTEM_COLORS = {"care": "#257de0", "store": "#16a085", "field": "#8e44ad", "logistics": "#a0785a",
+                 "network": "#7f8c8d", "nbe": "#f47230", "retention": "#c0392b"}
+ACT_SHORT = {
+    "care_call": "call", "remote_reset": "reset", "care_advice": "advice", "store_referral": "to store",
+    "store_visit": "store", "store_no_stock": "no stock", "router_swap": "swap", "router_shipped": "ship",
+    "router_delivered": "deliver", "technician_booked": "book tech", "technician_visit": "tech",
+    "technician_no_show": "no-show", "visit_rebooked": "rebook", "apology_sent": "apology",
+    "mesh_offer": "mesh offer", "mesh_accepted": "mesh yes", "mesh_installed": "mesh", "fault_fixed": "fixed",
+    "offer_sent": "offer", "offer_opened": "opened", "offer_accepted": "bought", "complaint": "complaint",
+    "cancel_call": "cancel", "retention_offer": "ret. offer", "retention_saved": "saved", "churn": "churn",
+    "usage_drop": "usage drop", "bill_explained": "bill", "retention_call": "ret. call", "discount_accepted": "discount",
+}
+
+
+def plot_customer_timeline(events: pd.DataFrame, title: str = "", ax=None):
+    """One customer's events: one lane per system, one marker per event, labels above.
+
+    events: rows of the log (day, system, activity, journey). Fault journeys are drawn filled,
+    other journeys hollow, so overlapping journeys stand out.
+    """
+    from .events import SYSTEM
+    lanes = [s for s in SYSTEM_COLORS if s in set(events["system"])]
+    if ax is None:
+        _, ax = plt.subplots(figsize=(11, 0.95 * len(lanes) + 1.4))
+    y = {s: i for i, s in enumerate(lanes[::-1])}
+    d0 = np.floor(events["day"].min())
+    ev = events.assign(x=events["day"] - d0, fault=events.get("journey", "fault").eq("fault") if "journey" in events else True)
+    # events of one system within a few hours share one marker and one stacked label
+    ev = ev.sort_values(["system", "x"])
+    ev["grp"] = (ev["system"].ne(ev["system"].shift()) | (ev["x"].diff() > 0.3)).cumsum()
+    for _, gdf in ev.groupby("grp"):
+        r = gdf.iloc[0]
+        col = SYSTEM_COLORS[r.system]
+        fault = bool(gdf["fault"].any())
+        ax.scatter(gdf["x"].mean(), y[r.system], s=70, color=col if fault else "white", edgecolor=col,
+                   linewidth=1.8, zorder=3)
+        label = "\n".join(ACT_SHORT.get(a, a) for a in gdf["activity"])
+        ax.text(gdf["x"].mean(), y[r.system] + 0.2, label, ha="center", va="bottom", fontsize=8, color=TEXT,
+                linespacing=1.0)
+    ax.set_yticks(list(y.values()), list(y.keys()))
+    ax.set_ylim(-0.6, len(lanes) + 0.2)
+    ax.set_xlabel("days since the first event shown", color=TEXT_2)
+    for side in ("top", "right", "left"):
+        ax.spines[side].set_visible(False)
+    ax.spines["bottom"].set_color(GRID)
+    ax.tick_params(colors=TEXT_2, length=0)
+    ax.yaxis.grid(True, color=GRID, linewidth=0.8)
+    ax.set_axisbelow(True)
+    if title:
+        ax.set_title(title, loc="left", color=TEXT, fontsize=11)
+    return ax
+
+
+def plot_variants(table: pd.DataFrame, metrics=("journeys", "median_days", "churn_90d"), title: str = ""):
+    """Variant explorer: each variant as a row of activity chips coloured by system, with its outcomes."""
+    from .events import SYSTEM
+    n = len(table)
+    width = max(len(v) for v in table.index)
+    fig, ax = plt.subplots(figsize=(0.95 * width + 5.0, 0.42 * n + 1.0))
+    for i, variant in enumerate(table.index):
+        yy = n - 1 - i
+        for k, a in enumerate(variant):
+            col = SYSTEM_COLORS[SYSTEM[a]]
+            ax.add_patch(plt.Rectangle((k * 1.05, yy - 0.34), 0.98, 0.68, color=col, alpha=0.9, linewidth=0))
+            ax.text(k * 1.05 + 0.49, yy, ACT_SHORT.get(a, a), ha="center", va="center", fontsize=7, color="white")
+        for m, metric in enumerate(metrics):
+            v = table[metric].iloc[i]
+            txt = f"{v:.0%}" if metric in ("share", "churn_90d", "fixed") else (f"{v:,.0f}" if metric == "journeys" else f"{v:.1f}")
+            ax.text(width * 1.05 + 1.2 + 1.9 * m, yy, txt, ha="right", va="center", fontsize=9, color=TEXT)
+    for m, metric in enumerate(metrics):
+        ax.text(width * 1.05 + 1.2 + 1.9 * m, n - 0.2, metric.replace("_", " "), ha="right",
+                va="bottom", fontsize=8, color=TEXT_2)
+    ax.set_xlim(-0.2, width * 1.05 + 1.4 + 1.9 * len(metrics))
+    ax.set_ylim(-0.7, n + 0.4)
+    ax.axis("off")
+    handles = [plt.Rectangle((0, 0), 1, 1, color=c) for c in SYSTEM_COLORS.values()]
+    ax.legend(handles, SYSTEM_COLORS.keys(), ncol=len(SYSTEM_COLORS), loc="upper left", bbox_to_anchor=(0, 0),
+              frameon=False, fontsize=8)
+    if title:
+        ax.set_title(title, loc="left", color=TEXT, fontsize=11)
+    fig.tight_layout()
+    return fig
+
+
+def plot_dfg(m: pd.DataFrame, title: str = ""):
+    """Directly-follows matrix as a heatmap: row = activity, column = the activity right after it."""
+    fig, ax = plt.subplots(figsize=(0.55 * m.shape[1] + 2.5, 0.42 * m.shape[0] + 1.5))
+    v = np.log1p(m.to_numpy())
+    ax.imshow(v, cmap="Blues", aspect="auto")
+    for i in range(m.shape[0]):
+        for j in range(m.shape[1]):
+            if m.iat[i, j]:
+                ax.text(j, i, f"{m.iat[i, j]:,}", ha="center", va="center", fontsize=7,
+                        color="white" if v[i, j] > 0.6 * v.max() else TEXT)
+    ax.set_xticks(range(m.shape[1]), [ACT_SHORT.get(c, c) for c in m.columns], rotation=60, ha="right", fontsize=8)
+    ax.set_yticks(range(m.shape[0]), [ACT_SHORT.get(c, c) for c in m.index], fontsize=8)
+    ax.set_xlabel("next activity", color=TEXT_2)
+    ax.tick_params(length=0, colors=TEXT_2)
+    for s in ax.spines.values():
+        s.set_visible(False)
+    if title:
+        ax.set_title(title, loc="left", color=TEXT, fontsize=11)
+    fig.tight_layout()
+    return fig

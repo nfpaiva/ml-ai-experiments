@@ -639,6 +639,31 @@ def fit_q(log: pd.DataFrame, customers: pd.DataFrame, rounds: int = HORIZON, gam
     return model
 
 
+def fit_value_model(log: pd.DataFrame, customers: pd.DataFrame, target: str = "return",
+                    gamma: float = GAMMA):
+    """A one-step model learned from the log, as a team would build it without sequence learning.
+
+    target="immediate": this week's euros (a greedy response model).
+    target="return": the euros observed from this week to the end of the journey and beyond, under
+    the policy that wrote the log (a lifetime-value model conditioned on this week's treatment).
+    Choosing the best treatment with it is one step of policy improvement on today's policy;
+    fitted Q iteration keeps improving until the end of the journey."""
+    from sklearn.ensemble import HistGradientBoostingRegressor
+    log = log.reset_index(drop=True)
+    cust = customers.loc[log["customer_id"]].reset_index(drop=True)
+    X = design(cust, log, log["action"].map(IDX).to_numpy())
+    r = log["euros"].to_numpy() + gamma * log["end_euros"].to_numpy()
+    if target == "immediate":
+        y = log["euros"].to_numpy()
+    else:
+        y = np.zeros(len(log))
+        same_next = (log["customer_id"].shift(-1) == log["customer_id"]).to_numpy()
+        for i in range(len(log) - 1, -1, -1):          # return-to-go, customer by customer
+            y[i] = r[i] + (gamma * y[i + 1] if same_next[i] else 0.0)
+    return HistGradientBoostingRegressor(max_iter=300, learning_rate=0.05, min_samples_leaf=40,
+                                         random_state=0).fit(X, y)
+
+
 def q_policy(model):
     """Choose the allowed treatment with the highest predicted value. Cached per node and group of
     customers: the choice depends on the node, not on the path that led to it."""
