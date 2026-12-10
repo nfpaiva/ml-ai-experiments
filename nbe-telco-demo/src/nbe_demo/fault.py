@@ -656,10 +656,11 @@ def fit_value_model(log: pd.DataFrame, customers: pd.DataFrame, target: str = "r
     if target == "immediate":
         y = log["euros"].to_numpy()
     else:
-        y = np.zeros(len(log))
-        same_next = (log["customer_id"].shift(-1) == log["customer_id"]).to_numpy()
-        for i in range(len(log) - 1, -1, -1):          # return-to-go, customer by customer
-            y[i] = r[i] + (gamma * y[i + 1] if same_next[i] else 0.0)
+        # return-to-go: y_i = r_i + gamma * y_(i+1) within a journey (rows are in week order)
+        t = log["t"].to_numpy()
+        discounted = pd.Series(gamma ** t * r)
+        later = discounted[::-1].groupby(log["customer_id"].to_numpy()[::-1], sort=False).cumsum()[::-1]
+        y = later.to_numpy() / gamma ** t
     return HistGradientBoostingRegressor(max_iter=300, learning_rate=0.05, min_samples_leaf=40,
                                          random_state=0).fit(X, y)
 

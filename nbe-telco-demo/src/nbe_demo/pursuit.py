@@ -636,6 +636,34 @@ def q_policy(model):
     return policy
 
 
+def learning_curve(test: pd.DataFrame, sizes, seeds: int = 3, policy=None, verbose: bool = True):
+    """Learn from logs of several sizes, several times each, and grade every learned policy exactly.
+
+    Each run draws its own training customers and its own log under the logging policy (default:
+    experiment_policy), fits fitted Q and the learned one-step model, and computes the exact value
+    added on the test customers. Returns one row per (size, seed, method), plus the models and the
+    log of the first run of the largest size, for diagnostics."""
+    import time
+    policy = policy or experiment_policy
+    never = solve(test, never_policy)[0]
+    rows, keep = [], {}
+    for k, n in enumerate(sizes):
+        for s in range(seeds):
+            t0 = time.time()
+            train = make_audience(n, seed=100 + k + 1000 * s)
+            train.index = train.index + 10_000_000 * (1 + k + 100 * s)      # distinct customer ids per log
+            log = simulate_journeys(train, policy, seed=200 + k + 1000 * s)
+            fits = {"fitted Q": fit_q(log, train), "learned one-step + value": fit_value_model(log, train, "return")}
+            for name, model in fits.items():
+                added = (solve(test, q_policy(model))[0] - never).mean()
+                rows.append(dict(journeys=n, seed=s, method=name, added=added))
+            if s == 0 and n == max(sizes):
+                keep = dict(models=fits, log=log)
+            if verbose:
+                print(f"{n:>9,} journeys, run {s + 1} of {seeds}: {time.time() - t0:.0f}s")
+    return pd.DataFrame(rows), keep
+
+
 # --- what a policy does to reach --------------------------------------------------------------
 METRICS = ["bought", "opted_out", "keeps_read_channel", "engaged", "contacts", "commercial_contacts"]
 

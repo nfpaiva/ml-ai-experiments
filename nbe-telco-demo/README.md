@@ -33,10 +33,10 @@ flowchart LR
 | 2 | Is the best action now the best start of a sequence? | Often not: for Diogo the best contact now earns €39, but a survey first is worth €106 over the journey |
 | 5 | Can DemoTel learn while it acts? | Thompson sampling has the lowest regret; greedy without exploration has almost twice as much |
 | 6–7 | Can a sequence policy be learned from a log, and checked before it ships? | Yes, if the log recorded propensities; for policies far from the logged one, doubly robust lands near the truth and plain IPS misses badly |
-| 8 | Does sequence learning pay on a fault journey? | For at-risk callers fitted Q reaches 91% of the optimum, above the best hand rule (88%) and today's process (69%) |
+| 8 | Does sequence learning pay on a fault journey? | For at-risk callers fitted Q reaches 91% of the optimum, above the best hand rule (88%); a simpler one-step model learned from the same log reaches 95% |
 | 9 | What can be mined from an event log alone? | Most flaws and their size, but one estimate is 13 times too high, and an action never taken is invisible |
 | 10 | Can a scripted agent improve the journeys safely? | It finds 4 of 4 planted flaws, rejects a decoy by experiment, and matches an oracle; mining alone ships the decoy |
-| 11 | Does a sequence problem always reward learning? | No: the optimum is a sequence no rule matches, but fitted Q stops at 79% of it, even with 200,000 journeys |
+| 11 | Does a sequence problem always reward learning? | No: the optimum is a sequence no rule matches, but fitted Q stops near 77% of it, with 60,000 or 200,000 journeys |
 
 ## Case 1: contract end
 
@@ -66,7 +66,8 @@ DemoTel decides when something happens to the customer, and treatments include f
 apologising, not only offers.
 
 **Journey 1, an unresolved fault** (part 8). For customers at risk of leaving, the order of care and sales treatments
-matters, and fitted Q learns it from a log that explores:
+matters, and fitted Q learns it from a log that explores. A simpler one-step value model, learned from the same log,
+does better still (95%):
 
 <img src="docs/img/08_policies_vs_optimal.png" width="640" alt="Value of each policy for at-risk callers, as a share of the optimum">
 
@@ -98,7 +99,7 @@ flowchart LR
 
 **Journey 2, gentle pursuit** (part 11). Selling a faster plan to digital customers, where reach is a stock that
 offers spend. The optimum is a sequence (useful content first, then an offer where the customer reads) that no hand
-rule matches. Fitted Q does not learn it: more of the same log stops helping after 60,000 journeys. The notebook
+rule matches. Fitted Q does not learn it: across three logs of each size, more of the same log stops helping after 60,000 journeys. The notebook
 explains why, and what to do instead.
 
 <img src="docs/img/11_learning_curve.png" width="640" alt="Fitted Q and a learned one-step model against the optimum, by log size">
@@ -120,8 +121,8 @@ pytest
 jupyter notebook notebooks/
 ```
 
-Part 11 trains on logs of up to 200,000 journeys and takes about 20 minutes; set `SIZES` to the first two sizes for a
-quick run.
+Part 11 trains on nine logs of up to 200,000 journeys and takes about 40 minutes; set `SIZES` to the first two sizes and
+`RUNS = 1` for a quick run.
 
 ## Repository layout
 
