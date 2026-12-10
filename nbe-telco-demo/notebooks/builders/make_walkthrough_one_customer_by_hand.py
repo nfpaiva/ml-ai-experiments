@@ -130,6 +130,12 @@ DemoTel's action in this walkthrough is always the same: **a call offering a fas
 | one-off cost of the upgrade | €15 |
 
 Four things can happen after the call. Only one of them brings money now.
+
+**Why the whole fee counts, and not only the extra €8.** Ana's contract is ending, so her €45 a month is not secured:
+she may leave. "She upgrades" means she **renews for 12 months on the faster plan**, which secures the €45 and adds
+the €8. So the value of that outcome is the margin on €53 for a year. What she would have been worth *without* the
+call is not ignored: it enters in step 8 as the end value (she may stay anyway, with some probability), and in step 11
+as the value of the action "no contact". The gain from calling is the difference between the two, not the €267 itself.
 """)
 
 code(r"""
@@ -139,7 +145,7 @@ fee = ana["monthly_fee"]
 
 euros_upgrade = MONTHS * (fee + EXTRA) * MARGIN - SETUP - COST
 euros_other = -COST
-print(f"she upgrades     : {MONTHS} × (€{fee:.0f} + €{EXTRA:.0f}) × {MARGIN} − €{SETUP:.0f} − €{COST:.0f} = €{euros_upgrade:.1f}")
+print(f"she upgrades     : {MONTHS} × (€{fee:.0f} fee + €{EXTRA:.0f} more) × {MARGIN} − €{SETUP:.0f} − €{COST:.0f} = €{euros_upgrade:.1f}")
 print(f"she says no      : −€{COST:.0f} (the call was made)")
 print(f"no answer        : −€{COST:.0f}")
 print(f"she leaves       : −€{COST:.0f} now (and nothing later)")
@@ -554,6 +560,7 @@ first.round(1).to_frame("value of starting with this action (€)")
 
 code(r"""
 print(f"best first action        : {first.idxmax()}, worth €{first.max():.1f}")
+print(f"what the call adds       : €{first.max():.1f} − €{first['no_contact']:.1f} (no contact) = €{first.max() - first['no_contact']:.1f}")
 print(f"our 'always call' value  : €{value_first_call:.1f}")
 for label, b, k in [("after one no", belief1, 1), ("after two noes", belief2, 2)]:
     best = max(ACTIONS, key=lambda a: action_value(tuple(b), k, k, False, a))
@@ -563,6 +570,10 @@ for label, b, k in [("after one no", belief1, 1), ("after two noes", belief2, 2)
 md(r"""
 The call is the best first action, and along the path we followed (one no, then two) it stays the best. So the values of
 steps 9 and 10 were the values of the best action, as assumed.
+
+Note the size of the gain. The call's value is large because it counts everything Ana is worth over the journey, and most
+of that she would be worth anyway: "no contact" is not zero, because she may renew by herself or simply stay. **What the
+call adds is the difference between the two**, a few euros per customer. That difference is what a policy is paid for.
 
 The top value in the table is **the optimum for Ana**: the most that any policy can expect from her without seeing her
 class. Averaged over all customers, it is the yardstick that every method in parts 3 to 7 is graded against.
