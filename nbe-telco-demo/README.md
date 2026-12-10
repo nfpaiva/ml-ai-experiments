@@ -106,8 +106,10 @@ explains why, and what to do instead.
 
 ## Slides
 
-[`deck/nbe-deck.pdf`](deck/nbe-deck.pdf) presents the series in 59 slides: question, approach, evidence, decision,
-the improvement loop, and the investment path.
+- [`deck/nbe-deck-core.pdf`](deck/nbe-deck-core.pdf): the core path in 27 slides, sized for one seminar session.
+- [`deck/nbe-deck.pdf`](deck/nbe-deck.pdf): the full series in 59 slides, with related work, parameters and references.
+
+Both follow the same order: question, approach, evidence, decision, the improvement loop, and the investment path.
 
 ## How to run
 
@@ -119,6 +121,15 @@ source .venv/bin/activate       # or: conda activate nbe-telco-demo
 pip install -e ".[dev]"
 pytest
 jupyter notebook notebooks/
+```
+
+To edit a notebook as text, see [`notebooks/builders/`](notebooks/builders/README.md).
+
+**On Google Colab**, or any machine where you only want to open one notebook, install the package from GitHub in the
+first cell and run the notebook as it is:
+
+```python
+%pip install -q "git+https://github.com/nfpaiva/ml-ai-experiments.git#subdirectory=nbe-telco-demo"
 ```
 
 Part 11 trains on nine logs of up to 200,000 journeys and takes about 40 minutes; set `SIZES` to the first two sizes and
@@ -136,17 +147,19 @@ src/nbe_demo/       Python package
   bandit.py         contextual bandit (Bayesian linear model per action): Thompson sampling, epsilon-greedy
   fitted_q.py       fitted Q iteration (and fitted Q evaluation) on the historical log
   ope.py            off-policy evaluation: IPS, per-decision IPS, direct method, doubly robust
-  fault.py          case 2, unresolved fault journey: model, exact optimum, rules, simulator, fitted Q
-  pursuit.py        case 2, gentle pursuit with a reach budget: model, exact optimum, rule family, fitted Q
+  learner.py        case 2, learning from a journey log: fitted Q, one-step value models, learned policies
+  fault.py          case 2, unresolved fault journey: model, exact optimum, rules, simulator
+  pursuit.py        case 2, gentle pursuit with a reach budget: model, exact optimum, rule family, learning curve
   events.py         case 2, six months of DemoTel's event log across systems, with four planted flaws
   journeys.py       cuts the event log into journeys; variants, directly-follows counts, NBE overlay, journey state
   spec.py           NBE as a versioned spec (journeys, state, actions, policy, experiments), diffs, simulator settings
   agent.py          scripted improvement agent: mine, propose cards from a playbook, run layered tests, evaluate, ledger
   plots.py          charts used in the notebooks
 notebooks/          notebooks, run in order
-tests/              tests: generator, DP hand checks, simulators against DP, fault and pursuit journeys, mining, the loop
+  builders/         one script per notebook: its cells as plain text, to review and edit
+tests/              tests: generator, DP hand checks, simulators against DP, fault and pursuit journeys, learners, mining, the loop
 docs/img/           figures shown in this README, exported from the notebooks
-deck/               the slides (PDF) and their diagrams and charts (SVG)
+deck/               the slides (two PDFs: core and full) and their diagrams and charts (SVG)
 ```
 
 ## Notebooks

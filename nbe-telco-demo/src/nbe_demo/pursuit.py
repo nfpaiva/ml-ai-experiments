@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 import pandas as pd
 
-from . import generator as g
+from . import generator as g, learner
 
 INTEREST = ["high", "low"]
 READS = ["app", "email", "none"]
@@ -571,69 +571,22 @@ def design(cust_rows: pd.DataFrame, nodes: pd.DataFrame, action: np.ndarray) -> 
                             nodes[NODE_FEATURES].to_numpy(float), np.eye(A)[action]])
 
 
-def _returns(log, gamma):
-    """r: this week's euros plus the discounted value after the journey if it ended here."""
-    return log["euros"].to_numpy() + gamma * log["end_euros"].to_numpy()
-
-
 def fit_q(log: pd.DataFrame, customers: pd.DataFrame, rounds: int = HORIZON, gamma: float = GAMMA):
-    """Fitted Q iteration, as in journey 1."""
-    from sklearn.ensemble import HistGradientBoostingRegressor
-    log = log.reset_index(drop=True)
-    cust = customers.loc[log["customer_id"]].reset_index(drop=True)
-    X = design(cust, log, log["action"].map(IDX).to_numpy())
-    has_next = (log["customer_id"].shift(-1) == log["customer_id"]).to_numpy()
-    nxt = log.iloc[np.where(has_next, np.arange(len(log)) + 1, 0)].reset_index(drop=True)
-    cnext = customers.loc[nxt["customer_id"]].reset_index(drop=True)
-    mask = allowed_array(nxt)
-    r = _returns(log, gamma)
-    model = None
-    for k in range(rounds):
-        y = r.copy()
-        if model is not None:
-            qn = np.column_stack([model.predict(design(cnext, nxt, np.full(len(nxt), a))) for a in range(A)])
-            y += gamma * np.where(has_next, np.where(mask, qn, -np.inf).max(1), 0.0)
-        model = HistGradientBoostingRegressor(max_iter=300, learning_rate=0.05, min_samples_leaf=40,
-                                              random_state=k).fit(X, y)
-    return model
+    """Fitted Q iteration, as in journey 1 (learner.fit_q)."""
+    return learner.fit_q(log, customers, design=design, allowed_array=allowed_array, idx=IDX,
+                         rounds=rounds, gamma=gamma)
 
 
 def fit_value_model(log: pd.DataFrame, customers: pd.DataFrame, target: str = "return",
                     gamma: float = GAMMA):
     """A one-step model learned from the log, as in journey 1: this week's euros ("immediate"), or
     the return from this week on under the policy that wrote the log ("return")."""
-    from sklearn.ensemble import HistGradientBoostingRegressor
-    log = log.reset_index(drop=True)
-    cust = customers.loc[log["customer_id"]].reset_index(drop=True)
-    X = design(cust, log, log["action"].map(IDX).to_numpy())
-    r = _returns(log, gamma)
-    if target == "immediate":
-        y = log["euros"].to_numpy()
-    else:
-        # y_i = euros_i + gamma * y_(i+1) within a journey, ending with r on its last row; the
-        # log's "discounted" column holds the same sum, discounted to week 0
-        later = log["discounted"][::-1].groupby(log["customer_id"][::-1], sort=False).cumsum()[::-1]
-        y = later.to_numpy() / gamma ** log["t"].to_numpy()
-    return HistGradientBoostingRegressor(max_iter=300, learning_rate=0.05, min_samples_leaf=40,
-                                         random_state=0).fit(X, y)
+    return learner.fit_value_model(log, customers, design=design, idx=IDX, target=target, gamma=gamma)
 
 
 def q_policy(model):
-    """The allowed treatment with the highest predicted value, cached per node."""
-    cache = {}
-
-    def policy(node, ctx, w):
-        key = (node, id(ctx))
-        if key not in cache:
-            nodes = pd.DataFrame([node.__dict__] * ctx.n)
-            cust = ctx.customers.reset_index(drop=True)
-            q = np.full((ctx.n, A), -np.inf)
-            for a in allowed(node):
-                q[:, a] = model.predict(design(cust, nodes, np.full(ctx.n, a)))
-            cache[key] = (q.argmax(1), ctx)
-        return cache[key][0]
-
-    return policy
+    """The allowed treatment with the highest predicted value (learner.q_policy)."""
+    return learner.q_policy(model, design=design, allowed=allowed, n_actions=A)
 
 
 def learning_curve(test: pd.DataFrame, sizes, seeds: int = 3, policy=None, verbose: bool = True):
