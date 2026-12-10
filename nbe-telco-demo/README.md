@@ -106,7 +106,7 @@ explains why, and what to do instead.
 
 ## Slides
 
-[`deck/nbe-deck.pdf`](deck/nbe-deck.pdf) presents the series in 58 slides: question, approach, evidence, decision,
+[`deck/nbe-deck.pdf`](deck/nbe-deck.pdf) presents the series in 59 slides: question, approach, evidence, decision,
 the improvement loop, and the investment path.
 
 ## How to run
