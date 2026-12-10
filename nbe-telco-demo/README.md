@@ -38,6 +38,12 @@ flowchart LR
 | 10 | Can a scripted agent improve the journeys safely? | It finds 4 of 4 planted flaws, rejects a decoy by experiment, and matches an oracle; mining alone ships the decoy |
 | 11 | Does a sequence problem always reward learning? | No: the optimum is a sequence no rule matches, but fitted Q stops near 77% of it, with 60,000 or 200,000 journeys |
 
+**New to this? Start with the walkthrough.**
+[`notebooks/walkthrough_one_customer_by_hand.ipynb`](notebooks/walkthrough_one_customer_by_hand.ipynb) follows one customer
+through three calls and derives every number by hand, in order: her starting belief, the chances of each outcome, how
+the belief moves after each answer, and the value of each call computed from the last step backwards. Each result is
+checked against the package. It runs in a few seconds.
+
 ## Case 1: contract end
 
 DemoTel customers are approaching the end of their contract. DemoTel can contact them several times, through
@@ -106,8 +112,8 @@ explains why, and what to do instead.
 
 ## Slides
 
-- [`deck/nbe-deck-core.pdf`](deck/nbe-deck-core.pdf): the core path in 27 slides, sized for one seminar session.
-- [`deck/nbe-deck.pdf`](deck/nbe-deck.pdf): the full series in 59 slides, with related work, parameters and references.
+- [`deck/nbe-deck-core.pdf`](deck/nbe-deck-core.pdf): the core path in 34 slides, sized for one seminar session.
+- [`deck/nbe-deck.pdf`](deck/nbe-deck.pdf): the full series in 66 slides, with related work, parameters and references.
 
 Both follow the same order: question, approach, evidence, decision, the improvement loop, and the investment path.
 
@@ -166,6 +172,7 @@ deck/               the slides (two PDFs: core and full) and their diagrams and 
 
 | notebook | content | status |
 |---|---|---|
+| `walkthrough_one_customer_by_hand` | one customer, three calls, every number derived by hand and checked against the package: belief, chances, belief update, end value, exact values from the last step backwards | draft |
 | `part_01_customers_actions_one_contact` | customers, hidden satisfaction class, actions, what happens after one contact | draft |
 | `part_02_value_of_sequences` | what an action is worth now vs in a sequence, with decision trees | draft |
 | `part_03_historical_data` | DemoTel's rules, randomness and propensities, the historical log, value of the current rules | draft |
