@@ -38,6 +38,7 @@ The order is the order of dependence. No step uses a number from a later step.
 | 9 | What is the last call worth? | the value of the last decision |
 | 10 | What is the second call worth? The first? | values, one step back at a time |
 | 11 | Is the call really the best action? | the same sums for all eight actions |
+| 12 | What do the calls add, against leaving her alone? | her baseline, and the difference |
 
 **DemoTel is a fictional operator. Every parameter is invented for teaching.**
 """)
@@ -100,6 +101,13 @@ turns the three scores into probabilities that add up to 100%.
 
 Long tenure pushes towards promoter; complaints push towards detractor. Each score becomes a weight `e^score`, and each
 weight is divided by the sum of the three.
+
+**Where the score formula comes from.** It is not derived from anything: the formula and its numbers (0.2, 0.004 per month
+of tenure, −0.4 per complaint, and so on) are **invented parameters** of the simulated world, chosen so that the result is
+plausible. What matters is that the world uses the **same** probabilities when it draws each customer's hidden class. So
+DemoTel's starting belief is correct on average: of all customers who look like Ana, about half really are promoters. A
+real operator would not be handed this formula. It would have to estimate it, for example from past survey answers, and
+it would be only approximately right.
 """)
 
 code(r"""
@@ -133,9 +141,9 @@ Four things can happen after the call. Only one of them brings money now.
 
 **Why the whole fee counts, and not only the extra €8.** Ana's contract is ending, so her €45 a month is not secured:
 she may leave. "She upgrades" means she **renews for 12 months on the faster plan**, which secures the €45 and adds
-the €8. So the value of that outcome is the margin on €53 for a year. What she would have been worth *without* the
-call is not ignored: it enters in step 8 as the end value (she may stay anyway, with some probability), and in step 11
-as the value of the action "no contact". The gain from calling is the difference between the two, not the €267 itself.
+the €8. So the value of that outcome is the margin on €53 for a year. These values are **totals, not gains**. What Ana
+would have been worth *without* any call is not ignored: step 12 computes that baseline (she has her own chance of
+staying and of leaving) and the difference the calls make.
 """)
 
 code(r"""
@@ -560,7 +568,7 @@ first.round(1).to_frame("value of starting with this action (€)")
 
 code(r"""
 print(f"best first action        : {first.idxmax()}, worth €{first.max():.1f}")
-print(f"what the call adds       : €{first.max():.1f} − €{first['no_contact']:.1f} (no contact) = €{first.max() - first['no_contact']:.1f}")
+print(f"calling now, not later   : €{first.max():.1f} − €{first['no_contact']:.1f} (wait one step, then act well) = €{first.max() - first['no_contact']:.1f}")
 print(f"our 'always call' value  : €{value_first_call:.1f}")
 for label, b, k in [("after one no", belief1, 1), ("after two noes", belief2, 2)]:
     best = max(ACTIONS, key=lambda a: action_value(tuple(b), k, k, False, a))
@@ -571,12 +579,109 @@ md(r"""
 The call is the best first action, and along the path we followed (one no, then two) it stays the best. So the values of
 steps 9 and 10 were the values of the best action, as assumed.
 
-Note the size of the gain. The call's value is large because it counts everything Ana is worth over the journey, and most
-of that she would be worth anyway: "no contact" is not zero, because she may renew by herself or simply stay. **What the
-call adds is the difference between the two**, a few euros per customer. That difference is what a policy is paid for.
+Read the "no contact" row with care. It is the value of doing nothing **now** and then acting as well as possible in
+the two steps that remain, which means calling later. So the gap between the first two rows is what calling now adds
+over calling one step later. It is **not** what the calls add over leaving Ana alone. Step 12 computes that.
 
 The top value in the table is **the optimum for Ana**: the most that any policy can expect from her without seeing her
 class. Averaged over all customers, it is the yardstick that every method in parts 3 to 7 is graded against.
+
+## Step 12. What do the calls add, against leaving her alone?
+
+Everything so far gave **totals**: what Ana is worth over the journey under a policy. A total is not a gain, because Ana
+has a **baseline**: left alone, she may renew by herself, she may leave, or she may reach the end undecided and stay
+anyway. The gain of an intervention is the difference from that baseline.
+
+So we follow Ana twice through the three steps, for each hidden class: **never contacted**, and **called at every
+step** until she decides. No contact needs one more parameter and reuses one formula:
+
+| without contact, at each step | promoter | passive | detractor |
+|---|---|---|---|
+| she renews by herself, worth 12 × €45 × 45% = €243 with no cost | 5% | 2% | 0% |
+
+and she leaves with the "about to leave" chance of step 4, with 0 contacts.
+""")
+
+code(r"""
+SELF_RENEW = np.array([0.05, 0.02, 0.0])
+RENEW_EUROS = MONTHS * fee * MARGIN
+
+
+def follow(called):
+    # For each class: where Ana ends after three steps, and the expected euros. Sums over all branches, nothing drawn.
+    out = []
+    for k in range(3):
+        undecided, contract, left, euros = 1.0, 0.0, 0.0, 0.0
+        for step in range(3):
+            if called:
+                up, no, silent, leaves = chances(contacts=step, steps=step)[k]
+                gets_contract, now = up, up * euros_upgrade + (1 - up) * euros_other
+            else:
+                about_to_leave = S(-3.4 + 0.6 * complaints - 0.01 * tenure + LEAVE_TERM[k] + 0.35 * step)
+                gets_contract, leaves = SELF_RENEW[k], about_to_leave
+                now = gets_contract * RENEW_EUROS
+            contract += undecided * gets_contract
+            left += undecided * leaves
+            euros += undecided * GAMMA ** step * now
+            undecided *= 1 - gets_contract - leaves
+        euros += undecided * GAMMA ** 3 * end_by_class[k]
+        stays = undecided * END_STAY[k]
+        out.append([contract, left, undecided, contract + stays, euros])
+    return np.array(out)
+
+
+ROWS = ["ends on a new 12-month contract", "leaves during the journey", "still undecided at the end",
+        "still a customer a year later", "expected euros"]
+alone, called = follow(False), follow(True)
+
+
+def package_follow(action):          # the same journey, with the package's chances and euros
+    out = []
+    for k, c in enumerate(CLASSES):
+        undecided, euros = 1.0, 0.0
+        for step in range(3):
+            p = g.outcome_probs(ANA, action, c, t=step, contacts=step * (action != "no_contact"))
+            euros += undecided * GAMMA ** step * (p @ g.outcome_values(ANA, action))
+            undecided *= p["responded"] + p["no_response"]
+        out.append(euros + undecided * GAMMA ** 3 * g.end_value(ANA, c))
+    return np.array(out)
+
+
+check("euros per class, never contacted", alone[:, 4], package_follow("no_contact"))
+check("euros per class, called at every step", called[:, 4], package_follow(CALL))
+
+fmt = lambda v, r: f"€{v:.1f}" if r == 4 else f"{v:.0%}"
+by_class = pd.DataFrame({(c, col): [fmt(m[k, r], r) for r in range(5)]
+                         for k, c in enumerate(CLASSES) for col, m in [("alone", alone), ("called", called)]}, index=ROWS)
+by_class
+""")
+
+md(r"""
+That table is the truth for each class. DemoTel does not know the class, so, as in step 5, it weights the three classes
+by its starting belief:
+""")
+
+code(r"""
+exp_alone, exp_called = belief0 @ alone, belief0 @ called
+for r, name in enumerate(ROWS):
+    diff = exp_called[r] - exp_alone[r]
+    change = f"{diff:+.1f} €" if r == 4 else f"{diff * 100:+.0f} points"
+    print(f"{name:<34} alone {fmt(exp_alone[r], r):>7}   called {fmt(exp_called[r], r):>7}   change {change}")
+
+check("calling at every step is the value of step 10", exp_called[4], value_first_call)
+print(f"\nwhat the calls add over leaving her alone: €{exp_called[4]:.1f} − €{exp_alone[4]:.1f} = €{exp_called[4] - exp_alone[4]:.1f}")
+""")
+
+md(r"""
+Three things to read in these numbers:
+
+- **The baseline is not zero.** Left alone, Ana is still a customer a year later more than half the time. An evaluation
+  that credits the calls with every renewal would overstate them several times over.
+- **The gain has two sides.** The calls secure many more contracts, and they also make more customers leave during the
+  journey: each contact adds to the leaving score, and a refused offer puts some customers off.
+- **It depends on the class.** The calls help a promoter and a passive. For a detractor they make things worse: far more
+  leave, and almost none accept. That is why knowing the class is worth money, and why a survey can be a good first move
+  for other customers (part 2).
 
 ## What to keep
 
