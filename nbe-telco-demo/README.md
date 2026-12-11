@@ -112,8 +112,8 @@ explains why, and what to do instead.
 
 ## Slides
 
-- [`deck/nbe-deck-core.pdf`](deck/nbe-deck-core.pdf): the core path in 45 slides, sized for one seminar session.
-- [`deck/nbe-deck.pdf`](deck/nbe-deck.pdf): the full series in 85 slides, with related work, parameters and references.
+- [`deck/nbe-deck-core.pdf`](deck/nbe-deck-core.pdf): the core path in 46 slides, sized for one seminar session.
+- [`deck/nbe-deck.pdf`](deck/nbe-deck.pdf): the full series in 87 slides, with related work, parameters and references.
 
 Both follow the same order: question, approach, evidence, decision, the improvement loop, and the investment path.
 
